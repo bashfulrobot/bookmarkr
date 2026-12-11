@@ -11,14 +11,14 @@ const OPS = {
   create: async ({ parentId, title, url, index }) => slim(await chrome.bookmarks.create({ parentId, title, url, index })),
   move: async ({ id, parentId, index }) => slim(await chrome.bookmarks.move(id, { parentId, index })),
   update: async ({ id, title, url }) => slim(await chrome.bookmarks.update(id, { title, url })),
-  // Folders must be empty unless recursive is true; the CLI gates this behind --delete.
-  remove: async ({ id, recursive }) => { await (recursive ? chrome.bookmarks.removeTree(id) : chrome.bookmarks.remove(id)); return 'removed'; },
+  // Non-recursive only: Chrome refuses non-empty folders. removeTree is deliberately not exposed.
+  remove: async ({ id }) => { await chrome.bookmarks.remove(id); return 'removed'; },
 };
 
 function connect() {
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(async (msg) => {
-    const op = OPS[msg.op];
+    const op = Object.prototype.hasOwnProperty.call(OPS, msg.op) ? OPS[msg.op] : null;
     try {
       if (!op) throw new Error('unknown op ' + msg.op);
       port.postMessage({ id: msg.id, ok: true, result: await op(msg.args || {}) });

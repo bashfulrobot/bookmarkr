@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Native messaging host. Chrome launches it; it serves a 0600 unix socket for the bm CLI
+and forwards each request to the extension over stdio, matching replies by id."""
+import json, os, socket, struct, sys, threading, itertools
+
+STATE = os.path.expanduser('~/.local/state/bookmarkr')
+SOCK = os.path.join(STATE, 'sock')
+out_lock = threading.Lock()
+pending = {}          # id -> (event, [reply])
+ids = itertools.count(1)
+
+def read_msg(f):
+    h = f.read(4)
+    if len(h) < 4: return None
+    return json.loads(f.read(struct.unpack('<I', h)[0]))
+
+def write_msg(msg):
+    b = json.dumps(msg).encode()
+    with out_lock:
+        sys.stdout.buffer.write(struct.pack('<I', len(b)) + b)
+        sys.stdout.buffer.flush()
+
+def serve(conn):
+    with conn:
+        req = json.loads(conn.makefile('r').readline())
+        i = next(ids); ev = threading.Event(); box = []
+        pending[i] = (ev, box)
+        write_msg({'id': i, 'op': req['op'], 'args': req.get('args', {})})
+        if ev.wait(30): reply = box[0]
+        else: reply = {'ok': False, 'error': 'timeout waiting for extension'}
+        pending.pop(i, None)
+        conn.sendall((json.dumps(reply) + '\n').encode())
+
+def listen():
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    try: os.unlink(SOCK)
+    except FileNotFoundError: pass
+    s = socket.socket(socket.AF_UNIX); s.bind(SOCK); os.chmod(SOCK, 0o600); s.listen(8)
+    while True:
+        c, _ = s.accept()
+        threading.Thread(target=serve, args=(c,), daemon=True).start()
+
+if __name__ == '__main__':
+    threading.Thread(target=listen, daemon=True).start()
+    while True:
+        m = read_msg(sys.stdin.buffer)
+        if m is None: break
+        p = pending.get(m.get('id'))
+        if p: p[1].append(m); p[0].set()

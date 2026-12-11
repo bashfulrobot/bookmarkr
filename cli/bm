@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""bm: drive Chrome bookmarks through the bookmarkr extension. Mutations are dry-run
+unless --apply is given; every apply writes a tree backup first; deletes need --delete."""
+import argparse, json, os, socket, sys, time, plistlib
+from urllib.parse import urlsplit
+
+STATE = os.path.expanduser('~/.local/state/bookmarkr')
+SOCK = os.path.join(STATE, 'sock')
+
+def call(op, **args):
+    s = socket.socket(socket.AF_UNIX)
+    try: s.connect(SOCK)
+    except OSError: sys.exit('bm: host not reachable. Is Chrome running with the bookmarkr extension loaded?')
+    s.sendall((json.dumps({'op': op, 'args': args}) + '\n').encode())
+    r = json.loads(s.makefile('r').readline())
+    if not r.get('ok'): sys.exit('bm: ' + r.get('error', 'failed'))
+    return r['result']
+
+def tree(): return call('tree')[0]
+
+def walk(n, path=()):
+    yield n, path
+    for c in n.get('children', []) or []: yield from walk(c, path + (n['title'],))
+
+def fpath(p): return '/'.join(x for x in p if x)
+
+def norm(u):
+    s = urlsplit(u.strip()); return (s.netloc.lower().removeprefix('www.') + s.path.rstrip('/') + ('?' + s.query if s.query else '')).lower()
+
+def backup():
+    os.makedirs(os.path.join(STATE, 'backups'), mode=0o700, exist_ok=True)
+    p = os.path.join(STATE, 'backups', time.strftime('%Y%m%d-%H%M%S') + '.json')
+    json.dump(tree(), open(p, 'w')); print('backup:', p); return p
+
+def resolve_folder(spec):
+    """'Other bookmarks/Kong/Dashboards' -> folder node (title path, root excluded)."""
+    hits = [n for n, p in walk(tree()) if not n.get('url') and fpath(p[1:] + (n['title'],)) == spec]
+    if len(hits) != 1: sys.exit(f'bm: folder {spec!r} matched {len(hits)}')
+    return hits[0]
+
+def cmd_tree(a):
+    for n, p in walk(tree()):
+        if n.get('url'):
+            if a.urls: print('  ' * len(p) + '- ' + (n['title'] or '(untitled)')[:60] + '  ' + n['url'][:70])
+        else:
+            nu = sum(1 for c in n.get('children', []) if c.get('url'))
+            print('  ' * len(p) + f"{n['title'] or '(root)'}/ ({nu})  id={n['id']}")
+
+def cmd_find(a):
+    q = a.query.lower()
+    for n, p in walk(tree()):
+        if n.get('url') and (q in n['url'].lower() or q in n['title'].lower()):
+            print(f"{n['id']}\t{fpath(p[1:])}\t{n['title'][:50]}\t{n['url'][:80]}")
+
+def cmd_export(a): json.dump(tree(), sys.stdout if a.out == '-' else open(a.out, 'w'), indent=1)
+
+def cmd_move(a):
+    dest = resolve_folder(a.dest); ops = []
+    for n, p in walk(tree()):
+        if n.get('url') and a.match.lower() in (n['url'] + ' ' + n['title']).lower() and n['parentId'] != dest['id']:
+            ops.append(('move', n, fpath(p[1:])))
+    for _, n, src in ops: print(f"{'MOVE' if a.apply else 'would move'}: {n['title'][:50]}  [{src}] -> {a.dest}")
+    if a.apply and ops:
+        backup()
+        for _, n, _ in ops: call('move', id=n['id'], parentId=dest['id'])
+    print(f'{len(ops)} bookmark(s)', '' if a.apply else '(dry run, use --apply)')
+
+def cmd_add(a):
+    dest = resolve_folder(a.dest)
+    dup = [n for n, _ in walk(tree()) if n.get('url') and norm(n['url']) == norm(a.url)]
+    if dup: sys.exit('bm: already present: ' + dup[0]['title'])
+    print(('ADD' if a.apply else 'would add'), a.title, '->', a.dest)
+    if a.apply: backup(); call('create', parentId=dest['id'], title=a.title, url=a.url)
+
+def cmd_mkdir(a):
+    parent, _, name = a.path.rpartition('/'); par = resolve_folder(parent)
+    print(('MKDIR' if a.apply else 'would create'), a.path)
+    if a.apply: backup(); call('create', parentId=par['id'], title=name)
+
+def cmd_rename(a):
+    f = resolve_folder(a.path); print(('RENAME' if a.apply else 'would rename'), a.path, '->', a.new)
+    if a.apply: backup(); call('update', id=f['id'], title=a.new)
+
+def cmd_empty(a):
+    empties = [(n, p) for n, p in walk(tree()) if not n.get('url') and n['parentId'] and n['parentId'] != '0' and not n.get('children')]
+    for n, p in empties: print(('DELETE' if a.apply and a.delete else 'empty folder:'), fpath(p[1:] + (n['title'],)))
+    if a.apply and a.delete and empties:
+        backup()
+        for n, _ in empties: call('remove', id=n['id'])
+    elif a.apply: print('add --delete to remove them')
+
+def cmd_dupes(a):
+    seen = {}
+    for n, p in walk(tree()):
+        if n.get('url'): seen.setdefault(norm(n['url']), []).append((n, fpath(p[1:])))
+    for k, v in seen.items():
+        if len(v) > 1: print(k[:70]); [print('   ', x[1], '|', x[0]['title'][:40], 'id=' + x[0]['id']) for x in v]
+
+def cmd_diff_safari(a):
+    have = {norm(n['url']) for n, _ in walk(tree()) if n.get('url')}
+    d = plistlib.load(open(os.path.expanduser('~/Library/Safari/Bookmarks.plist'), 'rb'))
+    def sw(n, p):
+        if n.get('WebBookmarkType') == 'WebBookmarkTypeLeaf': yield n, p
+        for c in n.get('Children', []): yield from sw(c, p + ([n['Title']] if n.get('Title') else []))
+    miss = [(n, p) for n, p in sw(d, []) if n['URLString'].startswith('http') and norm(n['URLString']) not in have]
+    for n, p in miss: print(fpath(p), '|', n['URIDictionary']['title'][:50], '|', n['URLString'][:80])
+    print(len(miss), 'missing in Chrome')
+
+p = argparse.ArgumentParser(prog='bm'); sub = p.add_subparsers(dest='cmd', required=True)
+def add(name, fn, *args, mutating=False):
+    s = sub.add_parser(name); [s.add_argument(*x[0], **x[1]) for x in args]
+    if mutating: s.add_argument('--apply', action='store_true', help='commit (default is dry run)')
+    s.set_defaults(fn=fn); return s
+add('tree', cmd_tree, (['--urls'], {'action': 'store_true'}))
+add('find', cmd_find, (['query'], {}))
+add('export', cmd_export, (['out'], {'nargs': '?', 'default': '-'}))
+add('dupes', cmd_dupes)
+add('diff-safari', cmd_diff_safari)
+add('move', cmd_move, (['match'], {'help': 'substring of url or title'}), (['dest'], {'help': "e.g. 'Other bookmarks/Kong/Dashboards'"}), mutating=True)
+add('add', cmd_add, (['url'], {}), (['title'], {}), (['dest'], {}), mutating=True)
+add('mkdir', cmd_mkdir, (['path'], {}), mutating=True)
+add('rename', cmd_rename, (['path'], {}), (['new'], {}), mutating=True)
+add('rm-empty', cmd_empty, mutating=True).add_argument('--delete', action='store_true')
+a = p.parse_args(); a.fn(a)

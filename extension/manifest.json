@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "bookmarkr",
+  "version": "1.0.0",
+  "description": "Local bookmark manager bridge for the bm CLI (native messaging).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqN0BMDkz5y+JneOZU/Ik36xdgixXJ3UF58mMIj2s85oKTVjHSIC8ZCtr06JodeTqyw6I3v0Abd1MKbyzPHuQtRNDOiqpI6ZaJ0CA5abl9m9FxvBaXAL3ILil5vsl+s44Ro5EgCnWkt10rhz0H0v1A+jcSNDTrGxVVKLAW7Ga92ci5O8of9t1X/BQhPtkZ8TKHZpz5fIk/xvZXwyAYRSjkowzf26qGeo4VT42nDV/ppFCBDbEGURA0lpvBSAmsdOVwPyeoY6SMVeEtoN5De+W/wY7H8jt7i3GhHJKnWwfTRYOKsqMq1shAhz2tM6pHt5onaw4Js0Zm0wd+suIcvCfAQIDAQAB",
+  "permissions": ["bookmarks", "nativeMessaging"],
+  "background": { "service_worker": "bg.js" }
+}

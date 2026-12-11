@@ -20,9 +20,27 @@ def write_msg(msg):
         sys.stdout.buffer.write(struct.pack('<I', len(b)) + b)
         sys.stdout.buffer.flush()
 
+ALLOWED = {  # op -> permitted arg keys
+    'ping': set(), 'tree': set(), 'search': {'query'},
+    'create': {'parentId', 'title', 'url', 'index'}, 'move': {'id', 'parentId', 'index'},
+    'update': {'id', 'title', 'url'}, 'remove': {'id'},
+}
+
+def validate(req):
+    if not isinstance(req, dict) or req.get('op') not in ALLOWED: return 'bad op'
+    args = req.get('args', {})
+    if not isinstance(args, dict) or set(args) - ALLOWED[req['op']]: return 'bad args'
+    u = args.get('url')
+    if u is not None and not (isinstance(u, str) and u.lower().startswith(('http://', 'https://'))): return 'url must be http(s)'
+    return None
+
 def serve(conn):
     with conn:
-        req = json.loads(conn.makefile('r').readline())
+        try: req = json.loads(conn.makefile('r').readline())
+        except ValueError: req = None
+        err = validate(req)
+        if err:
+            conn.sendall((json.dumps({'ok': False, 'error': err}) + '\n').encode()); return
         i = next(ids); ev = threading.Event(); box = []
         pending[i] = (ev, box)
         write_msg({'id': i, 'op': req['op'], 'args': req.get('args', {})})
@@ -32,7 +50,10 @@ def serve(conn):
         conn.sendall((json.dumps(reply) + '\n').encode())
 
 def listen():
+    os.umask(0o077)
     os.makedirs(STATE, mode=0o700, exist_ok=True)
+    st = os.stat(STATE)
+    if st.st_uid != os.geteuid() or st.st_mode & 0o077: os.chmod(STATE, 0o700)
     try: os.unlink(SOCK)
     except FileNotFoundError: pass
     s = socket.socket(socket.AF_UNIX); s.bind(SOCK); os.chmod(SOCK, 0o600); s.listen(8)

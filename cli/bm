@@ -81,8 +81,16 @@ def cmd_rename(a):
     f = resolve_folder(a.path); print(('RENAME' if a.apply else 'would rename'), a.path, '->', a.new)
     if a.apply: backup(); call('update', id=f['id'], title=a.new)
 
+def cmd_mvdir(a):
+    f = resolve_folder(a.path); dest = resolve_folder(a.dest)
+    if any(n['id'] == dest['id'] for n, _ in walk(f)): sys.exit('bm: cannot move a folder into itself')
+    if any(not c.get('url') and c['title'] == f['title'] for c in dest.get('children', [])):
+        sys.exit(f"bm: {a.dest} already has a folder named {f['title']!r}")
+    print(('MVDIR' if a.apply else 'would move folder'), a.path, '->', a.dest)
+    if a.apply: backup(); call('move', id=f['id'], parentId=dest['id'])
+
 def cmd_empty(a):
-    empties = [(n, p) for n, p in walk(tree()) if not n.get('url') and n['parentId'] and n['parentId'] != '0' and not n.get('children')]
+    empties = [(n, p) for n, p in walk(tree()) if not n.get('url') and n.get('parentId') not in (None, '0') and not n.get('children')]
     for n, p in empties: print(('DELETE' if a.apply and a.delete else 'empty folder:'), fpath(p[1:] + (n['title'],)))
     if a.apply and a.delete and empties:
         backup()
@@ -120,5 +128,6 @@ add('move', cmd_move, (['match'], {'help': 'substring of url or title'}), (['des
 add('add', cmd_add, (['url'], {}), (['title'], {}), (['dest'], {}), mutating=True)
 add('mkdir', cmd_mkdir, (['path'], {}), mutating=True)
 add('rename', cmd_rename, (['path'], {}), (['new'], {}), mutating=True)
+add('mvdir', cmd_mvdir, (['path'], {}), (['dest'], {}), mutating=True)
 add('rm-empty', cmd_empty, mutating=True).add_argument('--delete', action='store_true')
 a = p.parse_args(); a.fn(a)

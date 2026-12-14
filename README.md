@@ -25,6 +25,7 @@ bm add <url> <title> <folder>         add a bookmark
 bm move <match> <folder>              move matching bookmarks
 bm mkdir <folder/path>
 bm rename <folder> <new name>
+bm mvdir <folder> <parent folder>     move a whole folder
 bm rm-empty [--delete]                list (or delete) empty folders
 ```
 

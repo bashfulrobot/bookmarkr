@@ -29,11 +29,11 @@ def norm(u):
 
 def backup():
     os.makedirs(os.path.join(STATE, 'backups'), mode=0o700, exist_ok=True)
-    p = os.path.join(STATE, 'backups', time.strftime('%Y%m%d-%H%M%S') + '.json')
+    p = os.path.join(STATE, 'backups', time.strftime('%Y%m%d-%H%M%S') + f'-{time.time_ns() % 10**9:09d}.json')
     json.dump(tree(), open(p, 'w')); print('backup:', p); return p
 
 def resolve_folder(spec):
-    """'Other bookmarks/Kong/Dashboards' -> folder node (title path, root excluded)."""
+    """'Other Bookmarks/Kong/Dashboards' -> folder node (title path, root excluded)."""
     hits = [n for n, p in walk(tree()) if not n.get('url') and fpath(p[1:] + (n['title'],)) == spec]
     if len(hits) != 1: sys.exit(f'bm: folder {spec!r} matched {len(hits)}')
     return hits[0]
@@ -116,7 +116,7 @@ add('find', cmd_find, (['query'], {}))
 add('export', cmd_export, (['out'], {'nargs': '?', 'default': '-'}))
 add('dupes', cmd_dupes)
 add('diff-safari', cmd_diff_safari)
-add('move', cmd_move, (['match'], {'help': 'substring of url or title'}), (['dest'], {'help': "e.g. 'Other bookmarks/Kong/Dashboards'"}), mutating=True)
+add('move', cmd_move, (['match'], {'help': 'substring of url or title'}), (['dest'], {'help': "e.g. 'Other Bookmarks/Kong/Dashboards'"}), mutating=True)
 add('add', cmd_add, (['url'], {}), (['title'], {}), (['dest'], {}), mutating=True)
 add('mkdir', cmd_mkdir, (['path'], {}), mutating=True)
 add('rename', cmd_rename, (['path'], {}), (['new'], {}), mutating=True)

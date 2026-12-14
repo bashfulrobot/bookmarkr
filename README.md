@@ -28,7 +28,7 @@ bm rename <folder> <new name>
 bm rm-empty [--delete]                list (or delete) empty folders
 ```
 
-Folders are title paths, e.g. `"Other bookmarks/Kong/Dashboards"`.
+Folders are title paths, e.g. `"Other Bookmarks/Kong/Dashboards"`.
 
 Safety: every mutation is a dry run until you add `--apply`. Each apply first writes a full tree backup to `~/.local/state/bookmarkr/backups/`. Deletes also need `--delete`. The socket is mode 0600 under `~/.local/state/bookmarkr/`; nothing listens on the network.
 

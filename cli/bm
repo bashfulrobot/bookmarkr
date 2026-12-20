@@ -97,6 +97,27 @@ def cmd_empty(a):
         for n, _ in empties: call('remove', id=n['id'])
     elif a.apply: print('add --delete to remove them')
 
+def cmd_rm(a):
+    """Delete bookmarks (never folders). Dry run by default; needs --apply --delete."""
+    if not a.id and not a.match: sys.exit('bm: give a match text or --id')
+    if a.match is not None and not a.match.strip(): sys.exit('bm: empty match refused')
+    scope = resolve_folder(a.folder) if a.folder else None
+    root = scope if scope else tree()
+    hits = []
+    for n, p in walk(root):
+        if not n.get('url'): continue
+        if a.id and n['id'] in a.id or (a.match and a.match.lower() in (n['url'] + ' ' + n['title']).lower()):
+            hits.append((n, fpath(p[1:] if not scope else (a.folder.split('/')[:-1] + list(p)))))
+    miss = set(a.id or []) - {n['id'] for n, _ in hits}
+    if miss: sys.exit('bm: no bookmark with id ' + ', '.join(sorted(miss)))
+    live = a.apply and a.delete
+    for n, src in hits: print(f"{'DELETE' if live else 'would delete'}: id={n['id']}  {n['title'][:50]}  [{src}]  {n['url'][:60]}")
+    if live and hits:
+        backup()
+        for n, _ in hits: call('remove', id=n['id'])
+    elif a.apply and hits: print('add --delete to remove them')
+    print(f'{len(hits)} bookmark(s)', '' if live else '(dry run, use --apply --delete)')
+
 def cmd_dupes(a):
     seen = {}
     for n, p in walk(tree()):
@@ -129,5 +150,7 @@ add('add', cmd_add, (['url'], {}), (['title'], {}), (['dest'], {}), mutating=Tru
 add('mkdir', cmd_mkdir, (['path'], {}), mutating=True)
 add('rename', cmd_rename, (['path'], {}), (['new'], {}), mutating=True)
 add('mvdir', cmd_mvdir, (['path'], {}), (['dest'], {}), mutating=True)
+r = add('rm', cmd_rm, (['match'], {'nargs': '?', 'help': 'substring of url or title'}), mutating=True)
+r.add_argument('--delete', action='store_true'); r.add_argument('--folder', help='limit to this folder subtree'); r.add_argument('--id', action='append', help='exact bookmark id (repeatable)')
 add('rm-empty', cmd_empty, mutating=True).add_argument('--delete', action='store_true')
 a = p.parse_args(); a.fn(a)

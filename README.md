@@ -26,12 +26,13 @@ bm move <match> <folder>              move matching bookmarks
 bm mkdir <folder/path>
 bm rename <folder> <new name>
 bm mvdir <folder> <parent folder>     move a whole folder
+bm rm <match> [--folder F] [--id ID]  delete bookmarks (never folders); needs --apply --delete
 bm rm-empty [--delete]                list (or delete) empty folders
 ```
 
 Folders are title paths, e.g. `"Other Bookmarks/Kong/Dashboards"`.
 
-Safety: every mutation is a dry run until you add `--apply`. Each apply first writes a full tree backup to `~/.local/state/bookmarkr/backups/`. Deletes also need `--delete`. The socket is mode 0600 under `~/.local/state/bookmarkr/`; nothing listens on the network.
+Safety: every mutation is a dry run until you add `--apply`. Each apply first writes a full tree backup to `~/.local/state/bookmarkr/backups/`. Deletes also need `--delete`. `bm rm` matches a substring of url plus title (or exact `--id`), refuses an empty match, never touches folders, and removes by id one bookmark at a time. Deletes sync to every device; the backup JSON is the only undo. The socket is mode 0600 under `~/.local/state/bookmarkr/`; nothing listens on the network.
 
 ## Test
 

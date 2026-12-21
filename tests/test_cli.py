@@ -16,3 +16,23 @@ for bad in ('Other Bookmarks/Empty',):
     try: run('cmd_mvdir', path=bad, dest=bad); raise AssertionError('self move allowed')
     except SystemExit: pass
 print('ok')
+
+# bm rm: dry run lists matches, never folders, refuses empty match, scopes by folder, removes only by id when applied
+TREE['children'][0]['children'] += [
+    {'id': '5', 'parentId': '2', 'title': 'Keep me', 'url': 'https://a.example/keep'},
+    {'id': '7', 'parentId': '2', 'title': 'Old event', 'url': 'https://c.example/old'}]
+TREE['children'][0]['children'][1]['children'] = [{'id': '6', 'parentId': '4', 'title': 'Old event', 'url': 'https://b.example/old'}]
+def rm(**kw):
+    out = io.StringIO(); kw = dict(dict(match=None, id=None, folder=None, delete=False, apply=False), **kw)
+    with contextlib.redirect_stdout(out): ns['cmd_rm'](argparse.Namespace(**kw))
+    return out.getvalue()
+o = rm(match='old event'); assert o.count('would delete') == 2 and 'dry run' in o, o
+o = rm(match='old event', folder='Other Bookmarks/Personal'); assert o.count('would delete') == 1 and 'id=6' in o, o
+o = rm(match='Empty'); assert '0 bookmark' in o, o   # folder title never matches
+for bad in (dict(), dict(match='  '), dict(id=['999'])):
+    try: rm(**bad); raise AssertionError(f'accepted {bad}')
+    except SystemExit: pass
+calls = []; ns['call'] = lambda op, **k: calls.append((op, k)); ns['backup'] = lambda: None
+rm(match='old event', apply=True); assert not calls, 'apply without --delete must not remove'
+rm(id=['7'], apply=True, delete=True); assert calls == [('remove', {'id': '7'})], calls
+print('rm ok')
